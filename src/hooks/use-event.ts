@@ -18,9 +18,13 @@ export function useEvent(eventId: string) {
   const [offline, setOffline] = useState(false)
   const versionRef = useRef<number | undefined>(event?.version)
 
-  const accept = useCallback((doc: EventDoc) => {
-    // Ignore stale responses that arrive out of order.
-    if (versionRef.current !== undefined && doc.version < versionRef.current) return
+  /**
+   * `fromOp`: responses to our own concurrent edits can arrive out of order, so an older one is
+   * ignored. A fetch always wins: the server is the source of truth (e.g. after a restore the
+   * version can legitimately go down).
+   */
+  const accept = useCallback((doc: EventDoc, fromOp = false) => {
+    if (fromOp && versionRef.current !== undefined && doc.version < versionRef.current) return
     versionRef.current = doc.version
     setEvent(doc)
     setStatus('ready')
@@ -70,7 +74,7 @@ export function useEvent(eventId: string) {
         throw new Error('Sin conexión. Probá de nuevo en un momento.')
       }
       setOffline(false)
-      if (res.event) accept(res.event)
+      if (res.event) accept(res.event, true)
       if (res.error) throw new Error(res.error)
     },
     [eventId, accept],

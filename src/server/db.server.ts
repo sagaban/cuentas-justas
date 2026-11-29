@@ -17,6 +17,8 @@ async function createDb(): Promise<Client> {
     const { createClient } = await import('@libsql/client/web')
     client = createClient({ url: remoteUrl, authToken: process.env.TURSO_AUTH_TOKEN })
   } else {
+    // Serverless filesystems are ephemeral: a local file there silently loses data.
+    if (process.env.VERCEL) throw new Error('TURSO_DATABASE_URL no está configurada en este deploy')
     const dir = process.env.DATA_DIR ?? join(process.cwd(), 'data')
     mkdirSync(dir, { recursive: true })
     const { createClient } = await import('@libsql/client')
@@ -31,6 +33,15 @@ async function createDb(): Promise<Client> {
     )
   `)
   return client
+}
+
+/** Non-secret description of the storage in use, for /api/health. */
+export async function storageInfo() {
+  const remoteUrl = process.env.TURSO_DATABASE_URL
+  await (await db()).execute('SELECT 1')
+  return remoteUrl
+    ? { storage: 'turso', host: new URL(remoteUrl.replace(/^libsql:/, 'https:')).host }
+    : { storage: 'file', host: null }
 }
 
 function db(): Promise<Client> {

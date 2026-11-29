@@ -64,3 +64,92 @@ export const applyEventOp = createServerFn({ method: 'POST' })
 export const deleteEvent = createServerFn({ method: 'POST' })
   .validator(z.object({ id: eventId }))
   .handler(async ({ data }) => ({ deleted: await deleteEventRow(data.id) }))
+
+const restoreSchema = z.object({
+  id: eventId,
+  version: z.number().int().min(1).optional(),
+  name: z.string().trim().min(1).max(60),
+  currency: z.enum(CURRENCIES),
+  createdAt: z.number().int(),
+  date: eventDate.optional(),
+  place: eventPlace.optional(),
+  rounding: z.number().optional(),
+  members: z.array(z.object({ id: z.string(), name: z.string(), groupId: z.string().nullable(), weight: z.number() })),
+  groups: z.array(z.object({ id: z.string(), name: z.string() })),
+  expenses: z.array(
+    z.object({
+      id: z.string(),
+      description: z.string(),
+      amount: z.number().int(),
+      paidBy: z.string(),
+      splitAmong: z.array(z.string()),
+      createdAt: z.number().int(),
+    }),
+  ),
+  payments: z.array(
+    z.object({ id: z.string(), from: z.string(), to: z.string(), amount: z.number().int(), createdAt: z.number().int() }),
+  ),
+  items: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        assignee: z.string().nullable(),
+        done: z.boolean(),
+        createdAt: z.number().int(),
+      }),
+    )
+    .optional(),
+})
+
+/**
+ * Restores an event from a backup, keeping its id so existing links keep working. Never
+ * overwrites: fails if the id is already taken.
+ */
+export const restoreEvent = createServerFn({ method: 'POST' })
+  .validator(restoreSchema)
+  .handler(async ({ data }): Promise<{ ok: boolean; error?: string }> => {
+    if (await loadEvent(data.id)) return { ok: false, error: 'Ya existe un evento con ese id' }
+    // Re-validate references by replaying through the regular op rules on an empty doc.
+    let doc: EventDoc = {
+      id: data.id,
+      name: data.name,
+      currency: data.currency,
+      createdAt: data.createdAt,
+      date: data.date ?? null,
+      place: data.place ?? null,
+      version: 1,
+      members: [],
+      groups: [],
+      expenses: [],
+      payments: [],
+      items: [],
+    }
+    try {
+      for (const m of data.members)
+        doc = applyOp(doc, { type: 'addMember', member: { id: m.id, name: m.name, groupId: null, weight: m.weight } })
+      for (const g of data.groups) {
+        const memberIds = data.members.filter((m) => m.groupId === g.id).map((m) => m.id)
+        if (memberIds.length) doc = applyOp(doc, { type: 'setGroup', memberIds, groupId: g.id, newGroup: g })
+      }
+      for (const e of data.expenses) {
+        const { createdAt, ...expense } = e
+        doc = applyOp(doc, { type: 'upsertExpense', expense }, createdAt)
+      }
+      for (const p of data.payments) {
+        const { createdAt, ...payment } = p
+        doc = applyOp(doc, { type: 'addPayment', payment }, createdAt)
+      }
+      for (const i of data.items ?? []) {
+        doc = applyOp(doc, { type: 'addItem', item: { id: i.id, name: i.name, assignee: i.assignee } }, i.createdAt)
+        if (i.done) doc = applyOp(doc, { type: 'updateItem', id: i.id, name: i.name, assignee: i.assignee, done: true })
+      }
+      if (data.rounding) doc = applyOp(doc, { type: 'setRounding', step: data.rounding })
+    } catch (err) {
+      if (err instanceof OpError) return { ok: false, error: err.message }
+      throw err
+    }
+    // Keep the version moving forward so open tabs holding the old copy pick up the restore.
+    await insertEvent({ ...doc, version: (data.version ?? 0) + 1 })
+    return { ok: true }
+  })
