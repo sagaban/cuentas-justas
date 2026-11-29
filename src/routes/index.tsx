@@ -1,13 +1,16 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { ArrowRightIcon, ChevronRightIcon, ScaleIcon, XIcon } from 'lucide-react'
+import { ArrowRightIcon, CalendarIcon, ChevronRightIcon, MapPinIcon, ScaleIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Box, Container, HStack, Stack } from 'styled-system/jsx'
+import { DeleteEventDialog } from '@/components/delete-event-dialog'
+import { EventInfoFields } from '@/components/event-info-fields'
 import { SimpleSelect } from '@/components/simple-select'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Button, Card, Field, Heading, IconButton, Input, Text } from '@/components/ui'
+import { formatEventDate } from '@/lib/date'
 import { local, type RecentEvent } from '@/lib/local'
 import { notifyError } from '@/lib/notify'
-import { CURRENCIES } from '@/lib/types'
+import { CURRENCIES, DEFAULT_CURRENCY } from '@/lib/types'
 import { createEvent } from '@/server/events'
 
 export const Route = createFileRoute('/')({ component: Home })
@@ -17,7 +20,10 @@ const currencyOptions = CURRENCIES.map((c) => ({ value: c, label: c }))
 function Home() {
   const navigate = useNavigate()
   const [name, setName] = useState('')
-  const [currency, setCurrency] = useState<(typeof CURRENCIES)[number]>('ARS')
+  const [currency, setCurrency] = useState<(typeof CURRENCIES)[number]>(DEFAULT_CURRENCY)
+  const [date, setDate] = useState('')
+  const [place, setPlace] = useState('')
+  const [deleting, setDeleting] = useState<RecentEvent | null>(null)
   const [creating, setCreating] = useState(false)
   const [code, setCode] = useState('')
   const [recent, setRecent] = useState<RecentEvent[]>([])
@@ -29,7 +35,9 @@ function Home() {
     if (!name.trim()) return
     setCreating(true)
     try {
-      const doc = await createEvent({ data: { name: name.trim(), currency } })
+      const doc = await createEvent({
+        data: { name: name.trim(), currency, date: date || null, place: place.trim() || null },
+      })
       local.setCachedEvent(doc)
       local.touchRecent(doc)
       await navigate({ to: '/e/$eventId', params: { eventId: doc.id } })
@@ -67,6 +75,63 @@ function Home() {
           </Text>
         </Stack>
 
+        {recent.length > 0 && (
+          <Stack gap="3">
+            <Heading as="h2" textStyle="md">
+              Tus eventos
+            </Heading>
+            <Card.Root>
+              <Stack gap="0" divideY="1px">
+                {recent.map((r) => (
+                  <HStack key={r.id} gap="1" pr="2">
+                    <Link
+                      to="/e/$eventId"
+                      params={{ eventId: r.id }}
+                      style={{ flex: 1, minWidth: 0 }}
+                    >
+                      <HStack px="4" py="3" justify="space-between" gap="2" _hover={{ color: 'teal.11' }}>
+                        <Box minW="0">
+                          <Text fontWeight="medium" truncate>
+                            {r.name}
+                          </Text>
+                          {(r.date || r.place) && (
+                            <HStack gap="3" color="fg.muted" textStyle="xs" minW="0">
+                              {r.date && (
+                                <HStack gap="1" flexShrink="0">
+                                  <CalendarIcon size={12} />
+                                  {formatEventDate(r.date)}
+                                </HStack>
+                              )}
+                              {r.place && (
+                                <HStack gap="1" minW="0">
+                                  <MapPinIcon size={12} />
+                                  <Text as="span" truncate>
+                                    {r.place}
+                                  </Text>
+                                </HStack>
+                              )}
+                            </HStack>
+                          )}
+                        </Box>
+                        <ChevronRightIcon size={18} />
+                      </HStack>
+                    </Link>
+                    <IconButton
+                      aria-label={`Eliminar ${r.name}`}
+                      size="xs"
+                      variant="plain"
+                      colorPalette="gray"
+                      onClick={() => setDeleting(r)}
+                    >
+                      <Trash2Icon />
+                    </IconButton>
+                  </HStack>
+                ))}
+              </Stack>
+            </Card.Root>
+          </Stack>
+        )}
+
         <Card.Root>
           <Card.Header>
             <Card.Title>Nuevo evento</Card.Title>
@@ -83,6 +148,7 @@ function Home() {
                     maxLength={60}
                   />
                 </Field.Root>
+                <EventInfoFields date={date} place={place} onDateChange={setDate} onPlaceChange={setPlace} />
                 <SimpleSelect
                   label="Moneda"
                   options={currencyOptions}
@@ -96,45 +162,6 @@ function Home() {
             </form>
           </Card.Body>
         </Card.Root>
-
-        {recent.length > 0 && (
-          <Stack gap="3">
-            <Heading as="h2" textStyle="md">
-              Tus eventos
-            </Heading>
-            <Card.Root>
-              <Stack gap="0" divideY="1px">
-                {recent.map((r) => (
-                  <HStack key={r.id} gap="1" pr="2">
-                    <Link
-                      to="/e/$eventId"
-                      params={{ eventId: r.id }}
-                      style={{ flex: 1, minWidth: 0 }}
-                    >
-                      <HStack px="4" py="3" justify="space-between" _hover={{ color: 'teal.11' }}>
-                        <Text fontWeight="medium" truncate>
-                          {r.name}
-                        </Text>
-                        <ChevronRightIcon size={18} />
-                      </HStack>
-                    </Link>
-                    <IconButton
-                      aria-label={`Quitar ${r.name} de la lista`}
-                      size="xs"
-                      variant="plain"
-                      onClick={() => {
-                        local.removeRecent(r.id)
-                        setRecent(local.getRecent())
-                      }}
-                    >
-                      <XIcon />
-                    </IconButton>
-                  </HStack>
-                ))}
-              </Stack>
-            </Card.Root>
-          </Stack>
-        )}
 
         <form onSubmit={join}>
           <Stack gap="2">
@@ -150,6 +177,7 @@ function Home() {
           </Stack>
         </form>
       </Stack>
+      <DeleteEventDialog event={deleting} onClose={() => setDeleting(null)} onRemoved={() => setRecent(local.getRecent())} />
     </Container>
   )
 }

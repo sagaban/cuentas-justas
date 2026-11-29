@@ -60,6 +60,11 @@ export async function insertEvent(doc: EventDoc): Promise<void> {
   })
 }
 
+export async function deleteEvent(id: string): Promise<boolean> {
+  const rs = await (await db()).execute({ sql: 'DELETE FROM events WHERE id = ?', args: [id] })
+  return rs.rowsAffected > 0
+}
+
 /**
  * Read-modify-write with optimistic concurrency: the UPDATE only succeeds if nobody changed the
  * event since we read it; otherwise we re-read and re-apply. Safe across serverless instances.

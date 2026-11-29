@@ -18,11 +18,14 @@ interface Props {
   apply: (op: Op) => Promise<void>
   me: string | null
   expense?: Expense
+  /** Prefill for a new expense (e.g. from a shopping item). */
+  initial?: { description: string; paidBy: string | null }
+  onSaved?: () => void
 }
 
 type Mode = 'all' | 'some'
 
-export function ExpenseDialog({ open, onOpenChange, event, apply, me, expense }: Props) {
+export function ExpenseDialog({ open, onOpenChange, event, apply, me, expense, initial, onSaved }: Props) {
   const [description, setDescription] = useState('')
   const [amountText, setAmountText] = useState('')
   const [paidBy, setPaidBy] = useState<string | null>(null)
@@ -32,9 +35,9 @@ export function ExpenseDialog({ open, onOpenChange, event, apply, me, expense }:
 
   useEffect(() => {
     if (!open) return
-    setDescription(expense?.description ?? '')
+    setDescription(expense?.description ?? initial?.description ?? '')
     setAmountText(expense ? centsToInput(expense.amount) : '')
-    setPaidBy(expense?.paidBy ?? me ?? event.members[0]?.id ?? null)
+    setPaidBy(expense?.paidBy ?? initial?.paidBy ?? me ?? event.members[0]?.id ?? null)
     setMode(expense && expense.splitAmong.length > 0 ? 'some' : 'all')
     setSelected(new Set(expense?.splitAmong.length ? expense.splitAmong : event.members.map((m) => m.id)))
     // Only reset the form when the dialog opens, not on every remote update.
@@ -96,7 +99,10 @@ export function ExpenseDialog({ open, onOpenChange, event, apply, me, expense }:
       expense ? 'Gasto actualizado' : 'Gasto agregado',
     )
     setBusy(false)
-    if (ok) onOpenChange(false)
+    if (ok) {
+      onSaved?.()
+      onOpenChange(false)
+    }
   }
 
   const remove = async () => {
@@ -136,7 +142,7 @@ export function ExpenseDialog({ open, onOpenChange, event, apply, me, expense }:
           onChange={(e) => setDescription(e.target.value)}
           maxLength={80}
           placeholder="Ej: Carne, bebidas, nafta…"
-          autoFocus={!expense}
+          autoFocus={!expense && !initial}
         />
       </Field.Root>
 

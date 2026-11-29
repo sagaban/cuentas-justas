@@ -22,6 +22,8 @@ function write(key: string, value: unknown): void {
 export interface RecentEvent {
   id: string
   name: string
+  date?: string | null
+  place?: string | null
   visitedAt: number
 }
 
@@ -33,9 +35,9 @@ export const local = {
   setCachedEvent: (doc: EventDoc) => write(`cj:event:${doc.id}`, doc),
 
   getRecent: () => read<RecentEvent[]>('cj:recent') ?? [],
-  touchRecent: (doc: Pick<EventDoc, 'id' | 'name'>) => {
+  touchRecent: (doc: Pick<EventDoc, 'id' | 'name' | 'date' | 'place'>) => {
     const list = (read<RecentEvent[]>('cj:recent') ?? []).filter((e) => e.id !== doc.id)
-    list.unshift({ id: doc.id, name: doc.name, visitedAt: Date.now() })
+    list.unshift({ id: doc.id, name: doc.name, date: doc.date, place: doc.place, visitedAt: Date.now() })
     write('cj:recent', list.slice(0, 20))
   },
   removeRecent: (id: string) => {

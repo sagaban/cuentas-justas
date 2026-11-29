@@ -1,25 +1,27 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ChevronLeftIcon, CloudOffIcon, PencilIcon, PlusIcon, Share2Icon, UserIcon } from 'lucide-react'
+import { CalendarIcon, ChevronLeftIcon, CloudOffIcon, MapPinIcon, PencilIcon, PlusIcon, Share2Icon, UserIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Box, Container, HStack, Stack } from 'styled-system/jsx'
 import { BalancesTab } from '@/components/event/balances-tab'
 import { EmptyState } from '@/components/event/empty-state'
+import { EventInfoDialog } from '@/components/event/event-info-dialog'
 import { ExpensesTab } from '@/components/event/expenses-tab'
 import { JoinCard } from '@/components/event/join-card'
 import { PeopleTab } from '@/components/event/people-tab'
+import { ShoppingTab } from '@/components/event/shopping-tab'
 import { ExpenseDialog } from '@/components/expense-dialog'
-import { TextDialog } from '@/components/text-dialog'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge, Button, Heading, IconButton, Spinner, Tabs, Text } from '@/components/ui'
 import { useEvent, useMe } from '@/hooks/use-event'
 import { formatMoney } from '@/lib/money'
-import { attempt, notifySuccess } from '@/lib/notify'
+import { formatEventDate } from '@/lib/date'
+import { notifySuccess } from '@/lib/notify'
 
 export const Route = createFileRoute('/e/$eventId')({
   component: EventPage,
 })
 
-type Tab = 'balances' | 'expenses' | 'people'
+type Tab = 'balances' | 'expenses' | 'shopping' | 'people'
 
 function EventPage() {
   const { eventId } = Route.useParams()
@@ -28,10 +30,10 @@ function EventPage() {
   const [justLooking, setJustLooking] = useState(false)
   const [tab, setTab] = useState<Tab>('balances')
   const [addingExpense, setAddingExpense] = useState(false)
-  const [renaming, setRenaming] = useState(false)
+  const [editing, setEditing] = useState(false)
 
+  if (status === 'not-found') return <NotFound />
   if (status === 'loading' || !event) {
-    if (status === 'not-found') return <NotFound />
     return (
       <Stack align="center" justify="center" minH="60dvh">
         <Spinner size="lg" />
@@ -84,10 +86,26 @@ function EventPage() {
             <Heading as="h1" textStyle="2xl" lineHeight="tight" wordBreak="break-word">
               {event.name}
             </Heading>
-            <IconButton aria-label="Renombrar evento" size="xs" variant="plain" onClick={() => setRenaming(true)}>
+            <IconButton aria-label="Editar evento" size="xs" variant="plain" onClick={() => setEditing(true)}>
               <PencilIcon />
             </IconButton>
           </HStack>
+          {(event.date || event.place) && (
+            <HStack gap="3" color="fg.muted" textStyle="sm" flexWrap="wrap" mb="0.5">
+              {event.date && (
+                <HStack gap="1">
+                  <CalendarIcon size={14} />
+                  <Text>{formatEventDate(event.date)}</Text>
+                </HStack>
+              )}
+              {event.place && (
+                <HStack gap="1" minW="0">
+                  <MapPinIcon size={14} />
+                  <Text truncate>{event.place}</Text>
+                </HStack>
+              )}
+            </HStack>
+          )}
           <HStack gap="2" color="fg.muted" textStyle="sm" flexWrap="wrap">
             <Text>
               {event.members.length} {event.members.length === 1 ? 'persona' : 'personas'}
@@ -121,6 +139,7 @@ function EventPage() {
           <Tabs.List>
             <Tabs.Trigger value="balances">Saldos</Tabs.Trigger>
             <Tabs.Trigger value="expenses">Gastos</Tabs.Trigger>
+            <Tabs.Trigger value="shopping">Compras</Tabs.Trigger>
             <Tabs.Trigger value="people">Personas</Tabs.Trigger>
             <Tabs.Indicator />
           </Tabs.List>
@@ -129,6 +148,9 @@ function EventPage() {
           </Tabs.Content>
           <Tabs.Content value="expenses" pt="5">
             <ExpensesTab event={event} apply={apply} me={me} />
+          </Tabs.Content>
+          <Tabs.Content value="shopping" pt="5">
+            <ShoppingTab event={event} apply={apply} me={me} />
           </Tabs.Content>
           <Tabs.Content value="people" pt="5">
             <PeopleTab event={event} apply={apply} me={me} />
@@ -159,16 +181,7 @@ function EventPage() {
       )}
 
       <ExpenseDialog open={addingExpense} onOpenChange={setAddingExpense} event={event} apply={apply} me={me} />
-      <TextDialog
-        open={renaming}
-        onOpenChange={setRenaming}
-        title="Renombrar evento"
-        label="Nombre del evento"
-        initialValue={event.name}
-        onSubmit={async (name) => {
-          await attempt(() => apply({ type: 'renameEvent', name }))
-        }}
-      />
+      <EventInfoDialog open={editing} onOpenChange={setEditing} event={event} apply={apply} />
     </Container>
   )
 }
@@ -179,7 +192,7 @@ function NotFound() {
       <EmptyState
         icon={<CloudOffIcon />}
         title="No encontramos este evento"
-        description="Revisá que el link esté completo. Los eventos solo se pueden abrir con su link exacto."
+        description="Puede que lo hayan eliminado, o que el link no esté completo."
         action={
           <Button asChild variant="surface">
             <Link to="/">Ir al inicio</Link>

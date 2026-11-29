@@ -34,7 +34,11 @@ export function useEvent(eventId: string) {
       setOffline(false)
       if (res.unchanged) return
       if (res.event) accept(res.event)
-      else setStatus('not-found')
+      else {
+        // Deleted (or never existed): forget the cached copy so it stops showing up.
+        local.removeRecent(eventId)
+        setStatus('not-found')
+      }
     } catch {
       setOffline(true)
     }

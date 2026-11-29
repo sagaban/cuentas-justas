@@ -6,10 +6,24 @@ const name = z.string().trim().min(1).max(60)
 const cents = z.number().int().positive().max(100_000_000_000)
 const weight = z.number().min(0).max(10)
 
-export const LIMITS = { members: 200, groups: 100, expenses: 2000, payments: 2000 }
+export const LIMITS = { members: 200, groups: 100, expenses: 2000, payments: 2000, items: 500 }
+
+export const eventDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable()
+export const eventPlace = z.string().trim().max(80).nullable()
+const itemName = z.string().trim().min(1).max(80)
 
 export const opSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('renameEvent'), name }),
+  z.object({ type: z.literal('updateEventInfo'), name, date: eventDate, place: eventPlace }),
+  z.object({ type: z.literal('addItem'), item: z.object({ id, name: itemName, assignee: id.nullable() }) }),
+  z.object({
+    type: z.literal('updateItem'),
+    id,
+    name: itemName,
+    assignee: id.nullable(),
+    done: z.boolean(),
+  }),
+  z.object({ type: z.literal('removeItem'), id }),
   z.object({
     type: z.literal('setRounding'),
     step: z.number().refine((n) => (ROUNDING_STEPS as readonly number[]).includes(n)),
@@ -63,7 +77,8 @@ function fail(message: string): never {
 
 /** Applies an operation, returning a new document. Throws OpError when the op is invalid. */
 export function applyOp(doc: EventDoc, op: Op, now = Date.now()): EventDoc {
-  const d: EventDoc = structuredClone(doc)
+  const d = structuredClone(doc) as EventDoc & { items: NonNullable<EventDoc['items']> }
+  d.items ??= []
   const memberIds = new Set(d.members.map((m) => m.id))
   const groupExists = (gid: string | null) => gid === null || d.groups.some((g) => g.id === gid)
 
@@ -77,6 +92,33 @@ export function applyOp(doc: EventDoc, op: Op, now = Date.now()): EventDoc {
   switch (op.type) {
     case 'renameEvent':
       d.name = op.name
+      break
+
+    case 'updateEventInfo':
+      d.name = op.name
+      d.date = op.date
+      d.place = op.place || null
+      break
+
+    case 'addItem': {
+      if (op.item.assignee && !memberIds.has(op.item.assignee)) fail('Persona inexistente')
+      if (d.items.some((x) => x.id === op.item.id)) break // idempotent retry
+      if (d.items.length >= LIMITS.items) fail('Demasiadas cosas en la lista')
+      d.items.push({ ...op.item, done: false, createdAt: now })
+      break
+    }
+
+    case 'updateItem': {
+      const item = d.items.find((x) => x.id === op.id) ?? fail('Ya no está en la lista')
+      if (op.assignee && !memberIds.has(op.assignee)) fail('Persona inexistente')
+      item.name = op.name
+      item.assignee = op.assignee
+      item.done = op.done
+      break
+    }
+
+    case 'removeItem':
+      d.items = d.items.filter((x) => x.id !== op.id)
       break
 
     case 'setRounding':
@@ -108,6 +150,7 @@ export function applyOp(doc: EventDoc, op: Op, now = Date.now()): EventDoc {
         d.payments.some((p) => p.from === op.id || p.to === op.id)
       if (used) fail('No se puede quitar: tiene gastos o pagos asociados')
       d.members = d.members.filter((m) => m.id !== op.id)
+      for (const item of d.items) if (item.assignee === op.id) item.assignee = null
       break
     }
 
