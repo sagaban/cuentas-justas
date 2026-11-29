@@ -1,5 +1,16 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { CalendarIcon, ChevronLeftIcon, CloudOffIcon, MapPinIcon, PencilIcon, PlusIcon, Share2Icon, UserIcon } from 'lucide-react'
+import {
+  CalendarIcon,
+  ChevronLeftIcon,
+  CloudOffIcon,
+  FileDownIcon,
+  MapPinIcon,
+  PencilIcon,
+  PlusIcon,
+  QrCodeIcon,
+  Share2Icon,
+  UserIcon,
+} from 'lucide-react'
 import { useState } from 'react'
 import { Box, Container, HStack, Stack } from 'styled-system/jsx'
 import { BalancesTab } from '@/components/event/balances-tab'
@@ -8,6 +19,7 @@ import { EventInfoDialog } from '@/components/event/event-info-dialog'
 import { ExpensesTab } from '@/components/event/expenses-tab'
 import { JoinCard } from '@/components/event/join-card'
 import { PeopleTab } from '@/components/event/people-tab'
+import { QrDialog } from '@/components/event/qr-dialog'
 import { ShoppingTab } from '@/components/event/shopping-tab'
 import { ExpenseDialog } from '@/components/expense-dialog'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -15,7 +27,7 @@ import { Badge, Button, Heading, IconButton, Spinner, Tabs, Text } from '@/compo
 import { useEvent, useMe } from '@/hooks/use-event'
 import { formatMoney } from '@/lib/money'
 import { formatEventDate } from '@/lib/date'
-import { notifySuccess } from '@/lib/notify'
+import { notifyError, notifySuccess } from '@/lib/notify'
 
 export const Route = createFileRoute('/e/$eventId')({
   component: EventPage,
@@ -31,6 +43,8 @@ function EventPage() {
   const [tab, setTab] = useState<Tab>('balances')
   const [addingExpense, setAddingExpense] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [showQr, setShowQr] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   if (status === 'not-found') return <NotFound />
   if (status === 'loading' || !event) {
@@ -59,6 +73,19 @@ function EventPage() {
     notifySuccess('Link copiado')
   }
 
+  const exportPdf = async () => {
+    setExporting(true)
+    try {
+      const { exportEventPdf } = await import('@/lib/pdf')
+      await exportEventPdf(event)
+    } catch (err) {
+      console.error(err)
+      notifyError(new Error('No se pudo generar el PDF'))
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <Container maxW="2xl" px="4" pt="4" pb="32">
       <Stack gap="5">
@@ -75,6 +102,27 @@ function EventPage() {
               </Badge>
             )}
             <ThemeToggle />
+            <IconButton
+              size="sm"
+              variant="plain"
+              colorPalette="gray"
+              aria-label="Exportar a PDF"
+              title="Exportar a PDF"
+              loading={exporting}
+              onClick={exportPdf}
+            >
+              <FileDownIcon />
+            </IconButton>
+            <IconButton
+              size="sm"
+              variant="plain"
+              colorPalette="gray"
+              aria-label="Ver QR del evento"
+              title="QR del evento"
+              onClick={() => setShowQr(true)}
+            >
+              <QrCodeIcon />
+            </IconButton>
             <Button size="sm" variant="surface" onClick={share}>
               <Share2Icon /> Compartir
             </Button>
@@ -182,6 +230,7 @@ function EventPage() {
 
       <ExpenseDialog open={addingExpense} onOpenChange={setAddingExpense} event={event} apply={apply} me={me} />
       <EventInfoDialog open={editing} onOpenChange={setEditing} event={event} apply={apply} />
+      <QrDialog open={showQr} onOpenChange={setShowQr} event={event} />
     </Container>
   )
 }

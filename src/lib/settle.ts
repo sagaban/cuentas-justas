@@ -158,3 +158,15 @@ export function computeTransfers(units: Unit[], stepCents = 0): Transfer[] {
     .map((t) => ({ ...t, amount: roundUp(t.amount, stepCents) }))
     .filter((t) => t.amount > 0)
 }
+
+/** Everything the "Saldos" view shows, computed once with the event's rounding rules. */
+export function summarize(event: EventDoc) {
+  const step = (event.rounding ?? 0) * 100
+  const units = computeUnits(event)
+  const transfers = computeTransfers(units, step)
+  // With rounding up, whoever received a bit extra has nobody left to pay back: they're done.
+  const involved = new Set(transfers.flatMap((t) => [t.from, t.to]))
+  const settled = (u: Unit) => isSettled(u.balance, step) || (step > 0 && !involved.has(u.id))
+  const total = event.expenses.reduce((a, e) => a + e.amount, 0)
+  return { step, units, transfers, settled, total }
+}
