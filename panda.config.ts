@@ -18,8 +18,9 @@ import { defineConfig } from '@pandacss/dev'
 export default defineConfig({
   preflight: true,
   jsxFramework: 'react',
-  // The Toaster renders its recipe slots programmatically, so Panda can't detect them statically.
-  staticCss: { recipes: { toast: ['*'] } },
+  // Recipes whose usage Panda can't detect statically: the Toaster renders its slots
+  // programmatically, and SimpleSelect receives `size` as a dynamic prop.
+  staticCss: { recipes: { toast: ['*'], select: [{ size: ['xs', 'sm', 'md'] }] } },
   include: ['./src/**/*.{js,jsx,ts,tsx}'],
   exclude: [],
 

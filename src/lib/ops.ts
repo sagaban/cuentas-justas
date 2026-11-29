@@ -25,6 +25,13 @@ export const opSchema = z.discriminatedUnion('type', [
     newGroup: z.object({ id, name }).optional(),
   }),
   z.object({ type: z.literal('removeMember'), id }),
+  /** Moves several people into a family group (existing or new), or out of any group with `groupId: null`. */
+  z.object({
+    type: z.literal('setGroup'),
+    memberIds: z.array(id).min(1).max(LIMITS.members),
+    groupId: id.nullable(),
+    newGroup: z.object({ id, name }).optional(),
+  }),
   z.object({ type: z.literal('renameGroup'), id, name }),
   z.object({ type: z.literal('removeGroup'), id }),
   z.object({
@@ -96,6 +103,15 @@ export function applyOp(doc: EventDoc, op: Op, now = Date.now()): EventDoc {
       break
     }
 
+    case 'setGroup': {
+      addGroupIfNew(op.newGroup)
+      if (!groupExists(op.groupId)) fail('Grupo inexistente')
+      const ids = new Set(op.memberIds)
+      if ([...ids].some((x) => !memberIds.has(x))) fail('Persona inexistente')
+      for (const m of d.members) if (ids.has(m.id)) m.groupId = op.groupId
+      break
+    }
+
     case 'renameGroup': {
       const g = d.groups.find((x) => x.id === op.id) ?? fail('Grupo inexistente')
       g.name = op.name
@@ -142,6 +158,8 @@ export function applyOp(doc: EventDoc, op: Op, now = Date.now()): EventDoc {
       break
   }
 
+  // Families only exist while they have members.
+  d.groups = d.groups.filter((g) => d.members.some((m) => m.groupId === g.id))
   d.version = doc.version + 1
   return d
 }

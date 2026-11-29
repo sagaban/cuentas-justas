@@ -1,3 +1,4 @@
+import { table } from "./table";
 import { absoluteCenter } from "./absolute-center";
 import { icon } from "./icon";
 import { group } from "./group";
@@ -44,5 +45,6 @@ export const slotRecipes = {
   avatar,
   dialog,
   field,
-  card
+  card,
+  table
 }

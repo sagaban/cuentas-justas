@@ -139,7 +139,7 @@ export const select = defineSlotRecipe({
         item: { px: '1', minH: '8', gap: '2', _icon: { boxSize: '3.5' } },
         itemGroup: { gap: '0.5' },
         itemGroupLabel: { px: '1', height: '8' },
-        trigger: { px: '2', h: '8', textStyle: 'sm', gap: '2', _icon: { boxSize: '3.5' } },
+        trigger: { px: '2.5', h: '8', textStyle: 'sm', gap: '2', _icon: { boxSize: '3.5' } },
       },
       sm: {
         content: { p: '1', gap: '0.5', textStyle: 'sm' },

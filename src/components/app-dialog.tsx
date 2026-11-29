@@ -1,7 +1,7 @@
 import { Portal } from '@ark-ui/react/portal'
 import { XIcon } from 'lucide-react'
 import type { FormEvent, ReactNode } from 'react'
-import { HStack, Stack } from 'styled-system/jsx'
+import { HStack, Stack, styled } from 'styled-system/jsx'
 import { Dialog, IconButton } from '@/components/ui'
 
 interface Props {
@@ -47,7 +47,13 @@ export function AppDialog({ open, onOpenChange, title, description, children, fo
         <Dialog.Backdrop />
         <Dialog.Positioner>
           <Dialog.Content maxH="90dvh" overflowY="auto">
-            {onSubmit ? <form onSubmit={handleSubmit}>{content}</form> : content}
+            {onSubmit ? (
+              <styled.form onSubmit={handleSubmit} display="flex" flexDirection="column" gap="5">
+                {content}
+              </styled.form>
+            ) : (
+              <Stack gap="5">{content}</Stack>
+            )}
             <Dialog.CloseTrigger asChild>
               <IconButton aria-label="Cerrar" variant="plain" size="sm">
                 <XIcon />

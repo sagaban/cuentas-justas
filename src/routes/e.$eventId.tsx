@@ -129,7 +129,7 @@ function EventPage() {
             <ExpensesTab event={event} apply={apply} me={me} />
           </Tabs.Content>
           <Tabs.Content value="people" pt="5">
-            <PeopleTab event={event} apply={apply} me={me} onBecome={setMe} />
+            <PeopleTab event={event} apply={apply} me={me} />
           </Tabs.Content>
         </Tabs.Root>
       </Stack>

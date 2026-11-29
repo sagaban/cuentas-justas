@@ -20,6 +20,7 @@ export * as SegmentGroup from "./segment-group";
 export * as Select from "./select";
 export { Span, type SpanProps } from "./span";
 export { Spinner, type SpinnerProps } from "./spinner";
+export * as Table from "./table";
 export * as Tabs from "./tabs";
 export { Text, type TextProps } from "./text";
 export { Toaster, toaster } from "./toast";

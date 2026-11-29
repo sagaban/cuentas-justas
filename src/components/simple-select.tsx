@@ -14,20 +14,31 @@ interface Props {
   value: string | null
   onChange: (value: string) => void
   placeholder?: string
+  size?: 'xs' | 'sm' | 'md'
+  ariaLabel?: string
 }
 
-export function SimpleSelect({ label, options, value, onChange, placeholder = 'Elegí una opción' }: Props) {
+export function SimpleSelect({
+  label,
+  options,
+  value,
+  onChange,
+  placeholder = 'Elegí una opción',
+  size,
+  ariaLabel,
+}: Props) {
   const collection = useMemo(() => createListCollection({ items: options }), [options])
   return (
     <Select.Root
       collection={collection}
       value={value ? [value] : []}
       onValueChange={(e) => e.value[0] && onChange(e.value[0])}
-      positioning={{ sameWidth: true }}
+      positioning={{ sameWidth: !!label }}
+      size={size}
     >
       {label && <Select.Label>{label}</Select.Label>}
       <Select.Control>
-        <Select.Trigger>
+        <Select.Trigger aria-label={ariaLabel}>
           <Select.ValueText placeholder={placeholder} />
           <Select.Indicator />
         </Select.Trigger>
