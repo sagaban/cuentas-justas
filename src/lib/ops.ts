@@ -1,0 +1,147 @@
+import { z } from 'zod'
+import type { EventDoc } from './types'
+
+const id = z.string().regex(/^[A-Za-z0-9_-]{6,32}$/)
+const name = z.string().trim().min(1).max(60)
+const cents = z.number().int().positive().max(100_000_000_000)
+const weight = z.number().min(0).max(10)
+
+export const LIMITS = { members: 200, groups: 100, expenses: 2000, payments: 2000 }
+
+export const opSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('renameEvent'), name }),
+  z.object({
+    type: z.literal('addMember'),
+    member: z.object({ id, name, groupId: id.nullable(), weight }),
+    /** Optionally create the member's family group in the same atomic op. */
+    newGroup: z.object({ id, name }).optional(),
+  }),
+  z.object({
+    type: z.literal('updateMember'),
+    id,
+    name,
+    groupId: id.nullable(),
+    weight,
+    newGroup: z.object({ id, name }).optional(),
+  }),
+  z.object({ type: z.literal('removeMember'), id }),
+  z.object({ type: z.literal('renameGroup'), id, name }),
+  z.object({ type: z.literal('removeGroup'), id }),
+  z.object({
+    type: z.literal('upsertExpense'),
+    expense: z.object({
+      id,
+      description: z.string().trim().min(1).max(80),
+      amount: cents,
+      paidBy: id,
+      splitAmong: z.array(id).max(LIMITS.members),
+    }),
+  }),
+  z.object({ type: z.literal('removeExpense'), id }),
+  z.object({ type: z.literal('addPayment'), payment: z.object({ id, from: id, to: id, amount: cents }) }),
+  z.object({ type: z.literal('removePayment'), id }),
+])
+
+export type Op = z.infer<typeof opSchema>
+
+export class OpError extends Error {}
+
+function fail(message: string): never {
+  throw new OpError(message)
+}
+
+/** Applies an operation, returning a new document. Throws OpError when the op is invalid. */
+export function applyOp(doc: EventDoc, op: Op, now = Date.now()): EventDoc {
+  const d: EventDoc = structuredClone(doc)
+  const memberIds = new Set(d.members.map((m) => m.id))
+  const groupExists = (gid: string | null) => gid === null || d.groups.some((g) => g.id === gid)
+
+  const addGroupIfNew = (g?: { id: string; name: string }) => {
+    if (!g) return
+    if (d.groups.some((x) => x.id === g.id)) fail('El grupo ya existe')
+    if (d.groups.length >= LIMITS.groups) fail('Demasiados grupos')
+    d.groups.push({ id: g.id, name: g.name })
+  }
+
+  switch (op.type) {
+    case 'renameEvent':
+      d.name = op.name
+      break
+
+    case 'addMember': {
+      if (memberIds.has(op.member.id)) fail('La persona ya existe')
+      if (d.members.length >= LIMITS.members) fail('Demasiadas personas')
+      addGroupIfNew(op.newGroup)
+      if (!groupExists(op.member.groupId)) fail('Grupo inexistente')
+      d.members.push({ ...op.member })
+      break
+    }
+
+    case 'updateMember': {
+      const m = d.members.find((x) => x.id === op.id) ?? fail('Persona inexistente')
+      addGroupIfNew(op.newGroup)
+      if (!groupExists(op.groupId)) fail('Grupo inexistente')
+      m.name = op.name
+      m.groupId = op.groupId
+      m.weight = op.weight
+      break
+    }
+
+    case 'removeMember': {
+      const used =
+        d.expenses.some((e) => e.paidBy === op.id || e.splitAmong.includes(op.id)) ||
+        d.payments.some((p) => p.from === op.id || p.to === op.id)
+      if (used) fail('No se puede quitar: tiene gastos o pagos asociados')
+      d.members = d.members.filter((m) => m.id !== op.id)
+      break
+    }
+
+    case 'renameGroup': {
+      const g = d.groups.find((x) => x.id === op.id) ?? fail('Grupo inexistente')
+      g.name = op.name
+      break
+    }
+
+    case 'removeGroup':
+      // Members become individuals again.
+      d.groups = d.groups.filter((g) => g.id !== op.id)
+      for (const m of d.members) if (m.groupId === op.id) m.groupId = null
+      break
+
+    case 'upsertExpense': {
+      const e = op.expense
+      if (!memberIds.has(e.paidBy)) fail('Quien pagó no existe')
+      const split = [...new Set(e.splitAmong)]
+      if (split.some((x) => !memberIds.has(x))) fail('Participante inexistente')
+      const existing = d.expenses.find((x) => x.id === e.id)
+      if (existing) {
+        Object.assign(existing, { ...e, splitAmong: split })
+      } else {
+        if (d.expenses.length >= LIMITS.expenses) fail('Demasiados gastos')
+        d.expenses.push({ ...e, splitAmong: split, createdAt: now })
+      }
+      break
+    }
+
+    case 'removeExpense':
+      d.expenses = d.expenses.filter((e) => e.id !== op.id)
+      break
+
+    case 'addPayment': {
+      const p = op.payment
+      if (!memberIds.has(p.from) || !memberIds.has(p.to)) fail('Persona inexistente')
+      if (p.from === p.to) fail('Pago inválido')
+      if (d.payments.some((x) => x.id === p.id)) break // idempotent retry
+      if (d.payments.length >= LIMITS.payments) fail('Demasiados pagos')
+      d.payments.push({ ...p, createdAt: now })
+      break
+    }
+
+    case 'removePayment':
+      d.payments = d.payments.filter((p) => p.id !== op.id)
+      break
+  }
+
+  d.version = doc.version + 1
+  return d
+}
