@@ -3,6 +3,7 @@ import { ArrowRightIcon, ChevronRightIcon, ScaleIcon, XIcon } from 'lucide-react
 import { useEffect, useState } from 'react'
 import { Box, Container, HStack, Stack } from 'styled-system/jsx'
 import { SimpleSelect } from '@/components/simple-select'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { Button, Card, Field, Heading, IconButton, Input, Text } from '@/components/ui'
 import { local, type RecentEvent } from '@/lib/local'
 import { notifyError } from '@/lib/notify'
@@ -48,7 +49,10 @@ function Home() {
   }
 
   return (
-    <Container maxW="lg" px="4" py="10">
+    <Container maxW="lg" px="4" py="10" position="relative">
+      <Box position="absolute" top="3" right="3">
+        <ThemeToggle />
+      </Box>
       <Stack gap="8">
         <Stack gap="3" align="center" textAlign="center">
           <Box bg="teal.9" color="white" p="3" borderRadius="l3" boxShadow="md">

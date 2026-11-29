@@ -9,6 +9,7 @@ import { JoinCard } from '@/components/event/join-card'
 import { PeopleTab } from '@/components/event/people-tab'
 import { ExpenseDialog } from '@/components/expense-dialog'
 import { TextDialog } from '@/components/text-dialog'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { Badge, Button, Heading, IconButton, Spinner, Tabs, Text } from '@/components/ui'
 import { useEvent, useMe } from '@/hooks/use-event'
 import { formatMoney } from '@/lib/money'
@@ -65,12 +66,13 @@ function EventPage() {
               <ChevronLeftIcon />
             </Link>
           </IconButton>
-          <HStack gap="2">
+          <HStack gap="1">
             {offline && (
               <Badge colorPalette="gray" variant="outline">
                 <CloudOffIcon /> Sin conexión
               </Badge>
             )}
+            <ThemeToggle />
             <Button size="sm" variant="surface" onClick={share}>
               <Share2Icon /> Compartir
             </Button>

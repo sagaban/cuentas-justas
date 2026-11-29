@@ -1,10 +1,18 @@
 const formatters = new Map<string, Intl.NumberFormat>()
 
+/** Formats cents; whole amounts drop the decimals ("$ 14" instead of "$ 14,00"). */
 export function formatMoney(cents: number, currency: string): string {
-  let f = formatters.get(currency)
+  const whole = cents % 100 === 0
+  const key = `${currency}:${whole}`
+  let f = formatters.get(key)
   if (!f) {
-    f = new Intl.NumberFormat('es-AR', { style: 'currency', currency, maximumFractionDigits: 2 })
-    formatters.set(currency, f)
+    f = new Intl.NumberFormat('es-AR', {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: whole ? 0 : 2,
+      maximumFractionDigits: whole ? 0 : 2,
+    })
+    formatters.set(key, f)
   }
   return f.format(cents / 100)
 }

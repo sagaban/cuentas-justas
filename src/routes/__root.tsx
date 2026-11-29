@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
 import { type ReactNode, useEffect } from 'react'
 import { Toaster } from '@/components/ui'
+import { THEME_INIT_SCRIPT } from '@/lib/theme'
 import appCss from '../styles.css?url'
 
 export const Route = createRootRoute({
@@ -33,8 +34,10 @@ function RootDocument({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <html lang="es">
+    // The init script toggles the `dark` class before React hydrates.
+    <html lang="es" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
       </head>
       <body>

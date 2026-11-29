@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { EventDoc } from './types'
+import { type EventDoc, ROUNDING_STEPS } from './types'
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{6,32}$/)
 const name = z.string().trim().min(1).max(60)
@@ -10,6 +10,10 @@ export const LIMITS = { members: 200, groups: 100, expenses: 2000, payments: 200
 
 export const opSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('renameEvent'), name }),
+  z.object({
+    type: z.literal('setRounding'),
+    step: z.number().refine((n) => (ROUNDING_STEPS as readonly number[]).includes(n)),
+  }),
   z.object({
     type: z.literal('addMember'),
     member: z.object({ id, name, groupId: id.nullable(), weight }),
@@ -73,6 +77,10 @@ export function applyOp(doc: EventDoc, op: Op, now = Date.now()): EventDoc {
   switch (op.type) {
     case 'renameEvent':
       d.name = op.name
+      break
+
+    case 'setRounding':
+      d.rounding = op.step
       break
 
     case 'addMember': {

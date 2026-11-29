@@ -115,13 +115,31 @@ export function computeUnits(event: EventDoc): Unit[] {
   return [...units.values()]
 }
 
-/** Greedy minimal-transfer settlement between units (largest debtor pays largest creditor). */
-export function computeTransfers(units: Unit[]): Transfer[] {
-  const debtors = units
+/**
+ * Whether a balance counts as settled. With rounding up, a credit smaller than one step is the
+ * extra someone paid when rounding; asking for it back would just bounce coins around.
+ */
+export function isSettled(balance: number, stepCents = 0): boolean {
+  if (Math.abs(balance) < 1) return true
+  return stepCents > 0 && balance > 0 && balance < stepCents
+}
+
+function roundUp(cents: number, stepCents: number): number {
+  return stepCents > 0 ? Math.ceil(cents / stepCents) * stepCents : cents
+}
+
+/**
+ * Greedy minimal-transfer settlement between units (largest debtor pays largest creditor).
+ * With `stepCents`, each transfer is rounded UP to the step (13,10 → 14) so whoever put the
+ * money in never ends up short.
+ */
+export function computeTransfers(units: Unit[], stepCents = 0): Transfer[] {
+  const open = units.filter((u) => !isSettled(u.balance, stepCents))
+  const debtors = open
     .filter((u) => u.balance < 0)
     .map((u) => ({ id: u.id, amount: -u.balance }))
     .sort((a, b) => b.amount - a.amount)
-  const creditors = units
+  const creditors = open
     .filter((u) => u.balance > 0)
     .map((u) => ({ id: u.id, amount: u.balance }))
     .sort((a, b) => b.amount - a.amount)
@@ -137,4 +155,6 @@ export function computeTransfers(units: Unit[]): Transfer[] {
     if (creditors[j].amount === 0) j++
   }
   return transfers
+    .map((t) => ({ ...t, amount: roundUp(t.amount, stepCents) }))
+    .filter((t) => t.amount > 0)
 }

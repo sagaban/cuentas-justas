@@ -21,7 +21,7 @@ export const createEvent = createServerFn({ method: 'POST' })
       expenses: [],
       payments: [],
     }
-    insertEvent(doc)
+    await insertEvent(doc)
     return doc
   })
 
@@ -32,20 +32,20 @@ export const createEvent = createServerFn({ method: 'POST' })
 export const getEvent = createServerFn({ method: 'GET' })
   .validator(z.object({ id: eventId, since: z.number().int().optional() }))
   .handler(async ({ data }): Promise<{ event: EventDoc | null; unchanged?: boolean }> => {
-    if (data.since !== undefined && loadVersion(data.id) === data.since) {
+    if (data.since !== undefined && (await loadVersion(data.id)) === data.since) {
       return { event: null, unchanged: true }
     }
-    return { event: loadEvent(data.id) }
+    return { event: await loadEvent(data.id) }
   })
 
 export const applyEventOp = createServerFn({ method: 'POST' })
   .validator(z.object({ id: eventId, op: opSchema }))
   .handler(async ({ data }): Promise<{ event: EventDoc | null; error?: string }> => {
     try {
-      const event = updateEvent(data.id, (doc) => applyOp(doc, data.op))
+      const event = await updateEvent(data.id, (doc) => applyOp(doc, data.op))
       return event ? { event } : { event: null, error: 'El evento no existe' }
     } catch (err) {
-      if (err instanceof OpError) return { event: loadEvent(data.id), error: err.message }
+      if (err instanceof OpError) return { event: await loadEvent(data.id), error: err.message }
       throw err
     }
   })

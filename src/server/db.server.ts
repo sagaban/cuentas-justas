@@ -1,64 +1,80 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { Client } from '@libsql/client'
 import type { EventDoc } from '@/lib/types'
 
-let db: DatabaseSync | undefined
+/**
+ * Storage: Turso (libSQL) in production via TURSO_DATABASE_URL + TURSO_AUTH_TOKEN, or a local
+ * SQLite file in development (DATA_DIR, default ./data).
+ */
+let clientPromise: Promise<Client> | undefined
 
-function getDb(): DatabaseSync {
-  if (db) return db
-  const dir = process.env.DATA_DIR ?? join(process.cwd(), 'data')
-  mkdirSync(dir, { recursive: true })
-  db = new DatabaseSync(join(dir, 'cuentas-justas.sqlite'))
-  db.exec(`
-    PRAGMA journal_mode = WAL;
+async function createDb(): Promise<Client> {
+  const remoteUrl = process.env.TURSO_DATABASE_URL
+  let client: Client
+  if (remoteUrl) {
+    // HTTP client: no native binaries, works on serverless platforms.
+    const { createClient } = await import('@libsql/client/web')
+    client = createClient({ url: remoteUrl, authToken: process.env.TURSO_AUTH_TOKEN })
+  } else {
+    const dir = process.env.DATA_DIR ?? join(process.cwd(), 'data')
+    mkdirSync(dir, { recursive: true })
+    const { createClient } = await import('@libsql/client')
+    client = createClient({ url: `file:${join(dir, 'cuentas-justas.sqlite')}` })
+  }
+  await client.execute(`
     CREATE TABLE IF NOT EXISTS events (
       id         TEXT PRIMARY KEY,
       version    INTEGER NOT NULL,
       data       TEXT NOT NULL,
       updated_at INTEGER NOT NULL
-    );
+    )
   `)
-  return db
+  return client
 }
 
-export function loadEvent(id: string): EventDoc | null {
-  const row = getDb().prepare('SELECT data FROM events WHERE id = ?').get(id) as { data: string } | undefined
-  return row ? (JSON.parse(row.data) as EventDoc) : null
+function db(): Promise<Client> {
+  clientPromise ??= createDb().catch((err) => {
+    clientPromise = undefined
+    throw err
+  })
+  return clientPromise
 }
 
-export function loadVersion(id: string): number | null {
-  const row = getDb().prepare('SELECT version FROM events WHERE id = ?').get(id) as { version: number } | undefined
-  return row ? row.version : null
+export async function loadEvent(id: string): Promise<EventDoc | null> {
+  const rs = await (await db()).execute({ sql: 'SELECT data FROM events WHERE id = ?', args: [id] })
+  const row = rs.rows[0]
+  return row ? (JSON.parse(String(row.data)) as EventDoc) : null
 }
 
-export function insertEvent(doc: EventDoc): void {
-  getDb()
-    .prepare('INSERT INTO events (id, version, data, updated_at) VALUES (?, ?, ?, ?)')
-    .run(doc.id, doc.version, JSON.stringify(doc), Date.now())
+export async function loadVersion(id: string): Promise<number | null> {
+  const rs = await (await db()).execute({ sql: 'SELECT version FROM events WHERE id = ?', args: [id] })
+  const row = rs.rows[0]
+  return row ? Number(row.version) : null
+}
+
+export async function insertEvent(doc: EventDoc): Promise<void> {
+  await (await db()).execute({
+    sql: 'INSERT INTO events (id, version, data, updated_at) VALUES (?, ?, ?, ?)',
+    args: [doc.id, doc.version, JSON.stringify(doc), Date.now()],
+  })
 }
 
 /**
- * Read-modify-write inside an immediate transaction. node:sqlite is synchronous, so within a
- * single Node process this is fully serialized and concurrent edits can't clobber each other.
+ * Read-modify-write with optimistic concurrency: the UPDATE only succeeds if nobody changed the
+ * event since we read it; otherwise we re-read and re-apply. Safe across serverless instances.
  */
-export function updateEvent(id: string, mutate: (doc: EventDoc) => EventDoc): EventDoc | null {
-  const conn = getDb()
-  conn.exec('BEGIN IMMEDIATE')
-  try {
-    const current = loadEvent(id)
-    if (!current) {
-      conn.exec('ROLLBACK')
-      return null
-    }
+export async function updateEvent(id: string, mutate: (doc: EventDoc) => EventDoc): Promise<EventDoc | null> {
+  const client = await db()
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const current = await loadEvent(id)
+    if (!current) return null
     const next = mutate(current)
-    conn
-      .prepare('UPDATE events SET version = ?, data = ?, updated_at = ? WHERE id = ?')
-      .run(next.version, JSON.stringify(next), Date.now(), id)
-    conn.exec('COMMIT')
-    return next
-  } catch (err) {
-    conn.exec('ROLLBACK')
-    throw err
+    const rs = await client.execute({
+      sql: 'UPDATE events SET version = ?, data = ?, updated_at = ? WHERE id = ? AND version = ?',
+      args: [next.version, JSON.stringify(next), Date.now(), id, current.version],
+    })
+    if (rs.rowsAffected === 1) return next
   }
+  throw new Error('El evento está recibiendo muchos cambios a la vez. Probá de nuevo.')
 }

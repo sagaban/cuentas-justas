@@ -6,8 +6,9 @@ import { randomId } from '@/lib/id'
 import { formatMoney } from '@/lib/money'
 import { attempt } from '@/lib/notify'
 import type { Op } from '@/lib/ops'
-import { computeTransfers, computeUnits, type Transfer, type Unit, unitIdOf } from '@/lib/settle'
-import type { EventDoc } from '@/lib/types'
+import { computeTransfers, computeUnits, isSettled, type Transfer, type Unit, unitIdOf } from '@/lib/settle'
+import { type EventDoc, ROUNDING_STEPS } from '@/lib/types'
+import { ChoiceGroup } from '../choice-group'
 import { EmptyState } from './empty-state'
 
 interface Props {
@@ -18,7 +19,11 @@ interface Props {
 
 export function BalancesTab({ event, apply, me }: Props) {
   const units = useMemo(() => computeUnits(event), [event])
-  const transfers = useMemo(() => computeTransfers(units), [units])
+  const step = (event.rounding ?? 0) * 100
+  const transfers = useMemo(() => computeTransfers(units, step), [units, step])
+  // With rounding up, whoever received a bit extra has nobody left to pay back: they're done.
+  const involved = useMemo(() => new Set(transfers.flatMap((t) => [t.from, t.to])), [transfers])
+  const settled = (u: Unit) => isSettled(u.balance, step) || (step > 0 && !involved.has(u.id))
   const unitsById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units])
   const memberName = useMemo(() => new Map(event.members.map((m) => [m.id, m.name])), [event.members])
   const meMember = event.members.find((m) => m.id === me)
@@ -60,6 +65,7 @@ export function BalancesTab({ event, apply, me }: Props) {
     (a, b) => Number(b.from === myUnitId || b.to === myUnitId) - Number(a.from === myUnitId || a.to === myUnitId),
   )
   const myUnit = myUnitId ? unitsById.get(myUnitId) : undefined
+  const mySettled = myUnit ? settled(myUnit) : true
 
   return (
     <Stack gap="6">
@@ -68,9 +74,9 @@ export function BalancesTab({ event, apply, me }: Props) {
         {myUnit && (
           <Stat
             label={myUnit.isGroup ? `Saldo de ${myUnit.name}` : 'Tu saldo'}
-            value={myUnit.balance === 0 ? 'Al día' : fmt(Math.abs(myUnit.balance))}
-            hint={myUnit.balance > 0 ? 'te deben' : myUnit.balance < 0 ? 'debés' : undefined}
-            tone={myUnit.balance > 0 ? 'green' : myUnit.balance < 0 ? 'red' : undefined}
+            value={mySettled ? 'Al día' : fmt(Math.abs(myUnit.balance))}
+            hint={mySettled ? undefined : myUnit.balance > 0 ? 'te deben' : 'debés'}
+            tone={mySettled ? undefined : myUnit.balance > 0 ? 'green' : 'red'}
           />
         )}
       </HStack>
@@ -79,6 +85,19 @@ export function BalancesTab({ event, apply, me }: Props) {
         <Heading as="h3" textStyle="md">
           ¿Quién le paga a quién?
         </Heading>
+        <Stack gap="1.5">
+          <Text textStyle="xs" color="fg.muted">
+            Redondear pagos para arriba (quien puso la plata nunca pierde)
+          </Text>
+          <ChoiceGroup
+            value={String(event.rounding ?? 0)}
+            onChange={(v) => attempt(() => apply({ type: 'setRounding', step: Number(v) }))}
+            options={ROUNDING_STEPS.map((s) => ({
+              value: String(s),
+              label: s === 0 ? 'Exacto' : formatMoney(s * 100, event.currency),
+            }))}
+          />
+        </Stack>
         {sortedTransfers.length === 0 ? (
           <Card.Root>
             <Card.Body pt="6">
@@ -130,7 +149,7 @@ export function BalancesTab({ event, apply, me }: Props) {
                       Pagó {fmt(u.paid)} · Le tocaba {fmt(u.consumed)}
                     </Text>
                   </Box>
-                  <BalanceBadge cents={u.balance} fmt={fmt} />
+                  <BalanceBadge cents={u.balance} settled={settled(u)} fmt={fmt} />
                 </HStack>
               ))}
           </Stack>
@@ -164,8 +183,8 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
   )
 }
 
-function BalanceBadge({ cents, fmt }: { cents: number; fmt: (c: number) => string }) {
-  if (cents === 0)
+function BalanceBadge({ cents, settled, fmt }: { cents: number; settled: boolean; fmt: (c: number) => string }) {
+  if (settled)
     return (
       <Badge variant="outline" colorPalette="gray" flexShrink="0">
         Al día

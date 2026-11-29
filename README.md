@@ -10,8 +10,8 @@ PWA para dividir gastos de un evento entre amigos y familias, **sin registrarse*
 ## Stack
 
 - **TanStack Start** en modo SPA (sin SSR): las server functions son la API y Nitro sirve todo.
-- **Park UI** (Ark UI + Panda CSS) para los componentes.
-- **SQLite** con `node:sqlite` (viene con Node ≥ 22.13, sin dependencias nativas).
+- **Park UI** (Ark UI + Panda CSS) para los componentes, con modo claro, oscuro y automático.
+- **libSQL**: Turso en producción y un archivo SQLite local en desarrollo (`src/server/db.server.ts`).
 - PWA: `manifest.webmanifest` y `public/sw.js` (cachea el shell y los assets; los datos van siempre por red y el último estado de cada evento se guarda en el dispositivo).
 
 ## Desarrollo
@@ -38,13 +38,14 @@ Los clientes consultan cada 4 s una versión del evento y descargan el documento
 
 ## Deploy
 
-Es un servidor Node (`.output/server/index.mjs`). Necesita:
+Producción: https://cuentas-justas.vercel.app (Vercel + Turso, ambos en plan gratis).
 
-- `PORT` (opcional, por defecto 3000)
-- `DATA_DIR`: carpeta **persistente** para la base SQLite (por defecto `./data`)
+- Turso está conectado al proyecto de Vercel con la integración del Marketplace, que carga `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
+- `ENABLE_EXPERIMENTAL_COREPACK=1` hace que Vercel use la misma versión de pnpm que el lockfile.
+- Para deployar: `pnpm dlx vercel deploy --prod`. Nitro detecta Vercel solo.
 
-Funciona en cualquier host con disco persistente y **una sola instancia** (Railway, Fly.io o Render con volumen, un VPS).
-No sirve en plataformas serverless sin disco (Vercel, Netlify). Para eso habría que cambiar `src/server/db.server.ts` por Turso, Postgres u otra base.
+Sin `TURSO_DATABASE_URL`, el servidor usa `DATA_DIR/cuentas-justas.sqlite` (por defecto `./data`), así que también corre en cualquier host Node con disco (`pnpm build && pnpm start`).
+Las escrituras usan control optimista por versión, así que es seguro con varias instancias.
 
 ## Seguridad / privacidad
 

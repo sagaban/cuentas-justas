@@ -40,10 +40,14 @@ export interface EventDoc {
   createdAt: number
   /** Incremented on every change; used to cheaply poll for updates. */
   version: number
+  /** Round suggested transfers to this many currency units (0/undefined = exact). */
+  rounding?: number
   members: Member[]
   groups: Group[]
   expenses: Expense[]
   payments: Payment[]
 }
+
+export const ROUNDING_STEPS = [0, 1, 10, 100] as const
 
 export const CURRENCIES = ['ARS', 'USD', 'EUR', 'UYU', 'CLP', 'MXN', 'BRL', 'COP', 'PEN'] as const
