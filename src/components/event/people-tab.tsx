@@ -1,9 +1,10 @@
 import { PlusIcon, Trash2Icon, UnlinkIcon, UsersIcon } from 'lucide-react'
-import { type FormEvent, useMemo, useRef, useState } from 'react'
+import { type ClipboardEvent, type FormEvent, useMemo, useRef, useState } from 'react'
 import { Box, HStack, Stack } from 'styled-system/jsx'
 import { Badge, Button, Checkbox, Input, Table, Text } from '@/components/ui'
 import { randomId } from '@/lib/id'
-import { attempt, notifyError } from '@/lib/notify'
+import { nameKey, parseNameList } from '@/lib/names'
+import { attempt, notifyError, notifySuccess } from '@/lib/notify'
 import type { Op } from '@/lib/ops'
 import type { EventDoc, Group, Member } from '@/lib/types'
 import { SimpleSelect } from '../simple-select'
@@ -79,7 +80,7 @@ export function PeopleTab({ event, apply, me }: Props) {
   return (
     <Stack gap="3">
       <Text textStyle="sm" color="fg.muted">
-        Agregá a todos los que participan. Si una familia paga junta, tildalos y agrupalos.
+        Agregá a todos los que participan (podés pegar una lista, uno por renglón). Si una familia paga junta, tildalos y agrupalos.
       </Text>
 
       {selectedIds.length > 0 && (
@@ -180,7 +181,7 @@ export function PeopleTab({ event, apply, me }: Props) {
                 </Table.Row>
               )
             })}
-            <AddRow apply={apply} />
+            <AddRow apply={apply} members={event.members} />
           </Table.Body>
         </Table.Root>
       </Box>
@@ -290,8 +291,8 @@ function WeightSelect({ member, apply }: { member: Member; apply: (op: Op) => Pr
   )
 }
 
-/** Inline "add person" row: type a name, press Enter, keep going. */
-function AddRow({ apply }: { apply: (op: Op) => Promise<void> }) {
+/** Inline "add person" row: type a name and press Enter, or paste a list (one name per line). */
+function AddRow({ apply, members }: { apply: (op: Op) => Promise<void>; members: Member[] }) {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -309,6 +310,31 @@ function AddRow({ apply }: { apply: (op: Op) => Promise<void> }) {
     inputRef.current?.focus()
   }
 
+  // A text input would flatten a multi-line paste into one name: add each line as a person instead.
+  const paste = async (e: ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData('text')
+    if (!/[\r\n;]/.test(text.trim())) return
+    const names = parseNameList(text)
+    if (names.length < 2) return
+    e.preventDefault()
+    if (busy) return
+    const existing = new Set(members.map((m) => nameKey(m.name)))
+    const fresh = names.filter((n) => !existing.has(nameKey(n)))
+    const skipped = names.length - fresh.length
+    const note = skipped ? ` (${skipped} ya ${skipped === 1 ? 'estaba' : 'estaban'})` : ''
+    if (fresh.length === 0) {
+      notifyError(new Error(`Esas ${names.length} personas ya estaban en la lista`))
+      return
+    }
+    setBusy(true)
+    const ok = await attempt(() =>
+      apply({ type: 'addMembers', members: fresh.map((n) => ({ id: randomId(10), name: n })) }),
+    )
+    setBusy(false)
+    if (ok) notifySuccess(`${fresh.length === 1 ? 'Se agregó 1 persona' : `Se agregaron ${fresh.length} personas`}${note}`)
+    inputRef.current?.focus()
+  }
+
   return (
     <Table.Row>
       <Table.Cell colSpan={4} px="3" py="2">
@@ -319,7 +345,8 @@ function AddRow({ apply }: { apply: (op: Op) => Promise<void> }) {
               size="sm"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Agregar persona…"
+              onPaste={paste}
+              placeholder="Agregar persona… (o pegá una lista)"
               maxLength={60}
               aria-label="Nombre de la persona a agregar"
             />

@@ -34,6 +34,11 @@ export const opSchema = z.discriminatedUnion('type', [
     /** Optionally create the member's family group in the same atomic op. */
     newGroup: z.object({ id, name }).optional(),
   }),
+  /** Several people at once (e.g. a pasted list), all or nothing. */
+  z.object({
+    type: z.literal('addMembers'),
+    members: z.array(z.object({ id, name })).min(1).max(100),
+  }),
   z.object({
     type: z.literal('updateMember'),
     id,
@@ -131,6 +136,16 @@ export function applyOp(doc: EventDoc, op: Op, now = Date.now()): EventDoc {
       addGroupIfNew(op.newGroup)
       if (!groupExists(op.member.groupId)) fail('Grupo inexistente')
       d.members.push({ ...op.member })
+      break
+    }
+
+    case 'addMembers': {
+      if (d.members.length + op.members.length > LIMITS.members) fail('Demasiadas personas')
+      for (const m of op.members) {
+        if (memberIds.has(m.id)) fail('La persona ya existe')
+        memberIds.add(m.id)
+        d.members.push({ id: m.id, name: m.name, groupId: null, weight: 1 })
+      }
       break
     }
 
